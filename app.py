@@ -1,3 +1,4 @@
+%%writefile app.py
 import streamlit as st
 from langchain_groq import ChatGroq
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -5,12 +6,20 @@ from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_chroma import Chroma
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+from langfuse import Langfuse
 import tempfile
 import os
 
 st.set_page_config(page_title="Document Intelligence Tool", page_icon="📄")
 st.title("📄 Document Intelligence Tool")
 st.markdown("Upload any business document and ask questions about it")
+
+# Initialize Langfuse
+langfuse = Langfuse(
+    public_key=os.environ.get("LANGFUSE_PUBLIC_KEY"),
+    secret_key=os.environ.get("LANGFUSE_SECRET_KEY"),
+    host="https://cloud.langfuse.com"
+)
 
 # Initialize session state
 if "chat_history" not in st.session_state:
@@ -33,15 +42,29 @@ if uploaded_file:
             loader = PyPDFLoader(tmp_path)
             pages = loader.load()
 
-            splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=500, chunk_overlap=50
+            )
             chunks = splitter.split_documents(pages)
 
-            embeddings = GoogleGenerativeAIEmbeddings(model="gemini-embedding-001", google_api_key=os.environ.get("GOOGLE_API_KEY"))
-            st.session_state.vectorstore = Chroma.from_documents(chunks, embeddings)
+            embeddings = GoogleGenerativeAIEmbeddings(
+                model="gemini-embedding-001",
+                google_api_key=os.environ.get("GOOGLE_API_KEY")
+            )
+            st.session_state.vectorstore = Chroma.from_documents(
+                chunks, embeddings
+            )
 
-            llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=os.environ.get("GROQ_API_KEY"))
-            all_text = " ".join([page.page_content for page in pages])[:3000]
-            summary_response = llm.invoke(f"Summarize this document in 5 bullet points:\n{all_text}")
+            llm = ChatGroq(
+                model="llama-3.3-70b-versatile",
+                api_key=os.environ.get("GROQ_API_KEY")
+            )
+            all_text = " ".join(
+                [page.page_content for page in pages]
+            )[:3000]
+            summary_response = llm.invoke(
+                f"Summarize this document in 5 bullet points:\n{all_text}"
+            )
             st.session_state.document_summary = summary_response.content
 
         st.success(f"Document ready! {len(chunks)} chunks processed.")
@@ -65,25 +88,55 @@ if uploaded_file:
             st.write(question)
 
         with st.spinner("Finding answer..."):
-            llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=os.environ.get("GROQ_API_KEY"))
-            retriever = st.session_state.vectorstore.as_retriever(search_kwargs={"k": 3})
-            relevant_chunks = retriever.invoke(question)
-            context = "\n".join([doc.page_content for doc in relevant_chunks])
+            # Start Langfuse trace
+            trace = langfuse.trace(
+                name="document-qa",
+                input={"question": question}
+            )
 
+            llm = ChatGroq(
+                model="llama-3.3-70b-versatile",
+                api_key=os.environ.get("GROQ_API_KEY")
+            )
+
+            # Track retrieval
+            retrieval_span = trace.span(name="retrieval")
+            retriever = st.session_state.vectorstore.as_retriever(
+                search_kwargs={"k": 3}
+            )
+            relevant_chunks = retriever.invoke(question)
+            context = "\n".join(
+                [doc.page_content for doc in relevant_chunks]
+            )
+            retrieval_span.end(
+                output={"chunks_retrieved": len(relevant_chunks)}
+            )
+
+            # Build messages
             messages = [SystemMessage(content=f"""You are a helpful document assistant.
 Answer questions based on this document content:
 {context}
-
 If the answer is not in the document say 'I cannot find this information in the document.'""")]
-
             messages.extend(st.session_state.chat_history)
             messages.append(HumanMessage(content=question))
+
+            # Track LLM generation
+            llm_span = trace.span(name="llm-generation")
             response = llm.invoke(messages)
+            llm_span.end(output={"answer": response.content})
+
+            # Update trace with final output
+            trace.update(output={"answer": response.content})
+
+            # Flush Langfuse data
+            langfuse.flush()
 
         with st.chat_message("assistant"):
             st.write(response.content)
 
-        st.session_state.chat_history.append(HumanMessage(content=question))
-        st.session_state.chat_history.append(AIMessage(content=response.content))
-
-
+        st.session_state.chat_history.append(
+            HumanMessage(content=question)
+        )
+        st.session_state.chat_history.append(
+            AIMessage(content=response.content)
+        )
