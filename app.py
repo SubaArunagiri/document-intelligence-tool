@@ -83,76 +83,75 @@ if uploaded_file:
 
     if question:
         with st.chat_message("user"):
-             st.write(question)
+            st.write(question)
 
     with st.spinner("Finding answer..."):
 
         # Start Langfuse trace
-        trace = langfuse.start_span(
+        with langfuse.start_as_current_observation(
+            as_type="span",
             name="document-qa",
             input={"question": question}
-        )
+        ) as trace:
 
-        llm = ChatGroq(
-            model="openai/gpt-oss-120b"
-        )
+            llm = ChatGroq(
+                model="openai/gpt-oss-120b"
+            )
 
-        # Track retrieval
-        retrieval_span = trace.start_span(
-            name="retrieval"
-        )
+            # Track retrieval
+            with langfuse.start_as_current_observation(
+                as_type="span",
+                name="retrieval"
+            ) as retrieval_span:
 
-        retriever = st.session_state.vectorstore.as_retriever(
-            search_kwargs={"k": 3}
-        )
+                retriever = st.session_state.vectorstore.as_retriever(
+                    search_kwargs={"k": 3}
+                )
 
-        relevant_chunks = retriever.invoke(question)
+                relevant_chunks = retriever.invoke(question)
 
-        context = "\n".join(
-            [doc.page_content for doc in relevant_chunks]
-        )
+                context = "\n".join(
+                    [doc.page_content for doc in relevant_chunks]
+                )
 
-        retrieval_span.update(
-            output={"chunks_retrieved": len(relevant_chunks)}
-        )
+                retrieval_span.update(
+                    output={
+                        "chunks_retrieved": len(relevant_chunks)
+                    }
+                )
 
-        retrieval_span.end()
-
-        # Build messages
-        messages = [
-            SystemMessage(
-                content=f"""You are a helpful document assistant.
+            # Build messages
+            messages = [
+                SystemMessage(
+                    content=f"""You are a helpful document assistant.
 Answer questions based on this document content:
 {context}
 If the answer is not in the document say 'I cannot find this information in the document.'"""
+                )
+            ]
+
+            messages.extend(st.session_state.chat_history)
+            messages.append(HumanMessage(content=question))
+
+            # Track LLM generation
+            with langfuse.start_as_current_observation(
+                as_type="generation",
+                name="llm-generation",
+                model="openai/gpt-oss-120b"
+            ) as generation:
+
+                response = llm.invoke(messages)
+
+                generation.update(
+                    output=response.content
+                )
+
+            # Update trace
+            trace.update(
+                output={"answer": response.content}
             )
-        ]
 
-        messages.extend(st.session_state.chat_history)
-        messages.append(HumanMessage(content=question))
-
-        # Track LLM generation
-        llm_span = trace.start_generation(
-            name="llm-generation",
-            model="openai/gpt-oss-120b"
-        )
-
-        response = llm.invoke(messages)
-
-        llm_span.update(
-            output=response.content
-        )
-
-        llm_span.end()
-
-        # Update trace with final output
-        trace.update(
-            output={"answer": response.content}
-        )
-
-        trace.end()
-
-        # Flush Langfuse data
+        # Send data to Langfuse
         langfuse.flush()
 
     with st.chat_message("assistant"):
