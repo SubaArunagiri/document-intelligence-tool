@@ -82,59 +82,86 @@ if uploaded_file:
     question = st.chat_input("Ask anything about the document...")
 
     if question:
-        with st.chat_message("user"):
-            st.write(question)
+    with st.chat_message("user"):
+        st.write(question)
 
-        with st.spinner("Finding answer..."):
-            # Start Langfuse trace
-            # Start Langfuse trace
-           trace = langfuse.start_span(
-               name="document-qa",
-               input={"question": question}
-            )
+    with st.spinner("Finding answer..."):
 
-            llm = ChatGroq(
-               model="openai/gpt-oss-120b"
-            )
+        # Start Langfuse trace
+        trace = langfuse.start_span(
+            name="document-qa",
+            input={"question": question}
+        )
 
-            # Track retrieval
-            retrieval_span = trace.span(name="retrieval")
-            retriever = st.session_state.vectorstore.as_retriever(
-                search_kwargs={"k": 3}
-            )
-            relevant_chunks = retriever.invoke(question)
-            context = "\n".join(
-                [doc.page_content for doc in relevant_chunks]
-            )
-            retrieval_span.end(
-                output={"chunks_retrieved": len(relevant_chunks)}
-            )
+        llm = ChatGroq(
+            model="openai/gpt-oss-120b"
+        )
 
-            # Build messages
-            messages = [SystemMessage(content=f"""You are a helpful document assistant.
+        # Track retrieval
+        retrieval_span = trace.start_span(
+            name="retrieval"
+        )
+
+        retriever = st.session_state.vectorstore.as_retriever(
+            search_kwargs={"k": 3}
+        )
+
+        relevant_chunks = retriever.invoke(question)
+
+        context = "\n".join(
+            [doc.page_content for doc in relevant_chunks]
+        )
+
+        retrieval_span.update(
+            output={"chunks_retrieved": len(relevant_chunks)}
+        )
+
+        retrieval_span.end()
+
+        # Build messages
+        messages = [
+            SystemMessage(
+                content=f"""You are a helpful document assistant.
 Answer questions based on this document content:
 {context}
-If the answer is not in the document say 'I cannot find this information in the document.'""")]
-            messages.extend(st.session_state.chat_history)
-            messages.append(HumanMessage(content=question))
+If the answer is not in the document say 'I cannot find this information in the document.'"""
+            )
+        ]
 
-            # Track LLM generation
-            llm_span = trace.span(name="llm-generation")
-            response = llm.invoke(messages)
-            llm_span.end(output={"answer": response.content})
+        messages.extend(st.session_state.chat_history)
+        messages.append(HumanMessage(content=question))
 
-            # Update trace with final output
-            trace.update(output={"answer": response.content})
-
-            # Flush Langfuse data
-            langfuse.flush()
-
-        with st.chat_message("assistant"):
-            st.write(response.content)
-
-        st.session_state.chat_history.append(
-            HumanMessage(content=question)
+        # Track LLM generation
+        llm_span = trace.start_generation(
+            name="llm-generation",
+            model="openai/gpt-oss-120b"
         )
-        st.session_state.chat_history.append(
-            AIMessage(content=response.content)
+
+        response = llm.invoke(messages)
+
+        llm_span.update(
+            output=response.content
         )
+
+        llm_span.end()
+
+        # Update trace with final output
+        trace.update(
+            output={"answer": response.content}
+        )
+
+        trace.end()
+
+        # Flush Langfuse data
+        langfuse.flush()
+
+    with st.chat_message("assistant"):
+        st.write(response.content)
+
+    st.session_state.chat_history.append(
+        HumanMessage(content=question)
+    )
+
+    st.session_state.chat_history.append(
+        AIMessage(content=response.content)
+    )
