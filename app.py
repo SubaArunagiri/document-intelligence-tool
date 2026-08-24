@@ -55,9 +55,8 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-                model="qwen/qwen3-27b",
-                api_key=os.environ.get("GROQ_API_KEY")
-            )
+    model="qwen/qwen3-27b"
+)
             all_text = " ".join(
                 [page.page_content for page in pages]
             )[:3000]
@@ -94,9 +93,8 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-                model="qwen/qwen3-27b",
-                api_key=os.environ.get("GROQ_API_KEY")
-            )
+    model="qwen/qwen3-27b"
+)
 
             # Track retrieval
             retrieval_span = trace.span(name="retrieval")
