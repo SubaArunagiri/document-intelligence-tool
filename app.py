@@ -87,9 +87,10 @@ if uploaded_file:
 
         with st.spinner("Finding answer..."):
             # Start Langfuse trace
-            trace = langfuse.trace(
-                name="document-qa",
-                input={"question": question}
+            # Start Langfuse trace
+           trace = langfuse.start_span(
+               name="document-qa",
+               input={"question": question}
             )
 
             llm = ChatGroq(
