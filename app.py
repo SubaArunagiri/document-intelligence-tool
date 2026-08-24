@@ -55,7 +55,7 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-                model="llama-3.3-70b-versatile",
+                model="llama3-70b-8192",
                 api_key=os.environ.get("GROQ_API_KEY")
             )
             all_text = " ".join(
@@ -94,7 +94,7 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-                model="llama-3.3-70b-versatile",
+                model="llama3-70b-8192",
                 api_key=os.environ.get("GROQ_API_KEY")
             )
 
