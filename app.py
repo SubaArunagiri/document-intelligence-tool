@@ -55,7 +55,7 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-    model="qwen/qwen3-27b"
+    model="llama3-70b-8192"
 )
             all_text = " ".join(
                 [page.page_content for page in pages]
@@ -93,7 +93,7 @@ if uploaded_file:
             )
 
             llm = ChatGroq(
-    model="qwen/qwen3-27b"
+    model="llama3-70b-8192"
 )
 
             # Track retrieval
