@@ -82,8 +82,8 @@ if uploaded_file:
     question = st.chat_input("Ask anything about the document...")
 
     if question:
-    with st.chat_message("user"):
-        st.write(question)
+        with st.chat_message("user"):
+             st.write(question)
 
     with st.spinner("Finding answer..."):
 
